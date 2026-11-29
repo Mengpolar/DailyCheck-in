@@ -41,8 +41,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -379,6 +381,68 @@ internal fun DeviceScreen(
         }
         Box(Modifier.matchParentSize().padding(horizontal = 14.dp, vertical = 12.dp)) {
             content()
+        }
+        // 环境粒子层：随机位置浮现光点后渐去（画在内容之上，极低透明度，不拦截触摸）
+        AmbientParticles(Modifier.matchParentSize())
+    }
+}
+
+/** 环境粒子槽位数：同屏约 8~12 颗，密度以不干扰阅读为准 */
+private const val AMBIENT_PARTICLE_SLOTS = 14
+
+/**
+ * 弹窗环境粒子动效：CRT 余辉尘埃——粒子在屏幕随机位置浮现光点，短暂停留后逐渐淡去，
+ * 期间缓慢上飘。全部由帧时钟确定性推导（槽位 × 周期伪随机），无状态列表、每帧零分配开销。
+ */
+@Composable
+internal fun AmbientParticles(modifier: Modifier = Modifier) {
+    val frame by produceState(0L) { while (true) withFrameNanos { value = it } }
+    val timeMs = frame / 1_000_000
+    Canvas(modifier) {
+        val radius = 10.dp.toPx()
+        val clip = Path().apply {
+            addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(radius)))
+        }
+        clipPath(clip) {
+            for (i in 0 until AMBIENT_PARTICLE_SLOTS) {
+                val seed = i * 2654435761L
+                val period = 1900f + (seed % 1300)
+                val phase = (seed ushr 9) % 5200L
+                val cycle = ((timeMs + phase) / period).toInt()
+                val age = (timeMs + phase) % period
+                val rnd = Random((seed + cycle * 7919L))
+                val xf = 0.05f + rnd.nextFloat() * 0.90f
+                val y0 = 0.08f + rnd.nextFloat() * 0.84f
+                val lifeT = age / period
+                // 生命曲线：淡入 18% → 停留至 55% → 渐去归零
+                val alpha = when {
+                    lifeT < 0.18f -> lifeT / 0.18f
+                    lifeT < 0.55f -> 1f
+                    else -> 1f - (lifeT - 0.55f) / 0.45f
+                } * (0.10f + 0.12f * rnd.nextFloat())
+                if (alpha <= 0.012f) continue
+                val cx = xf * size.width
+                val cy = (y0 - lifeT * 0.05f) * size.height   // 缓慢上飘
+                val r = (1.1f + 1.5f * rnd.nextFloat()) * density
+                val color = if (rnd.nextFloat() < 0.7f) TermBlueBright else Color.White
+                // 微光晕
+                drawCircle(
+                    Brush.radialGradient(
+                        listOf(color.copy(alpha = alpha * 0.8f), Color.Transparent),
+                        center = Offset(cx, cy),
+                        radius = r * 3f,
+                    ),
+                    r * 3f, Offset(cx, cy),
+                )
+                // 本体
+                drawCircle(color.copy(alpha = alpha), r, Offset(cx, cy))
+                // 少量终端风四芒星光点
+                if (i % 5 == 0) {
+                    val ray = r * 3.4f
+                    drawLine(color.copy(alpha = alpha * 0.7f), Offset(cx - ray, cy), Offset(cx + ray, cy), 1f)
+                    drawLine(color.copy(alpha = alpha * 0.7f), Offset(cx, cy - ray), Offset(cx, cy + ray), 1f)
+                }
+            }
         }
     }
 }
