@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -144,19 +145,14 @@ fun TaskDetailScreen(
 }
 
 /**
- * 堆叠滚动：卡片随滚动位置形成层叠深度——
- * 越靠后（可见层叠数越多）越小、越淡、轻微上移压缩；滑出顶部时进一步缩小淡出
+ * 卡片统一尺寸：不再按层叠深度缩放（历史上逐级缩放导致列表卡片大小不一），
+ * 仅保留滑出顶部时的渐隐淡出过渡；静止状态下所有卡片尺寸完全一致
  */
 private fun Modifier.stackCard(listState: LazyListState, index: Int): Modifier = graphicsLayer {
     val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
         ?: return@graphicsLayer
-    val depth = (index - listState.firstVisibleItemIndex).coerceAtLeast(0).coerceAtMost(4)
     val exit = ((-info.offset) / info.size.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
-    val s = (1f - 0.04f * depth - 0.10f * exit).coerceIn(0.80f, 1f)
-    scaleX = s
-    scaleY = s
-    alpha = (1f - 0.05f * depth - 0.55f * exit).coerceIn(0.30f, 1f)
-    translationY = -7f * depth * (1f - exit)
+    alpha = (1f - 0.55f * exit).coerceIn(0.45f, 1f)
 }
 
 /** 消散星光粒子参数（生成时固定，位置由消散进度决定） */
@@ -334,15 +330,19 @@ private fun RecordRow(
                     fontSize = 14.sp,
                     fontFamily = FontFamily.Monospace,
                     letterSpacing = 1.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    if (record.retro) "补 · 回溯补录（未记录时刻）"
+                    if (record.retro) "补 · 回溯补录"
                     else "扫描时间 %02d:%02d".format(time.hour, time.minute),
                     color = TermBlueDim,
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
                     letterSpacing = 1.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
