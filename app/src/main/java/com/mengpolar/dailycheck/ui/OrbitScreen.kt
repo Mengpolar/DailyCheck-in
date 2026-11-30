@@ -1118,7 +1118,8 @@ fun OrbitScreen(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Text(
-                    "星海 · ${seaStars.size} 颗安息的行星",
+                    if (seaStars.isEmpty()) "星海"
+                    else "星海 · ${seaStars.size} 颗安息的行星",
                     color = TermBlueDim, fontSize = 13.sp, fontFamily = FontFamily.Monospace, letterSpacing = 3.sp,
                 )
                 Box(
@@ -1138,6 +1139,21 @@ fun OrbitScreen(
                         fontFamily = FontFamily.Monospace, letterSpacing = 1.sp,
                     )
                 }
+            }
+            // 空态说明：还没有行星安息时告知触发方式
+            if (seaStars.isEmpty()) {
+                Text(
+                    "一次性任务完成并到期后\n行星将安息于此",
+                    color = TermBlueDim.copy(alpha = 0.85f),
+                    fontSize = 13.sp,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 2.sp,
+                    lineHeight = 22.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .graphicsLayer { alpha = (1f - zoom.value).coerceIn(0f, 1f) },
+                )
             }
         }
 

@@ -183,42 +183,41 @@ fun PlanetListSheet(
                     Spacer(Modifier.height(8.dp))
                 }
 
-                // 星海入口：已完成的一次性任务安息于此
-                if (seaStars.isNotEmpty()) {
-                    Spacer(Modifier.height(14.dp))
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(BtnBg)
-                            .border(1.dp, TermBlueDim.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                            .clickable(onClick = onOpenSea)
-                            .padding(horizontal = 14.dp, vertical = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "星海 · ${seaStars.size} 颗安息的行星",
-                                color = TermInk, fontSize = 13.sp,
-                                fontFamily = FontFamily.Monospace, letterSpacing = 1.sp,
-                            )
-                            Text(
-                                "已完成的一次性任务长眠于此 · 位置永恒固定",
-                                color = TermBlueDim, fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace, letterSpacing = 1.sp,
-                            )
-                        }
+                // 星海入口：常驻显示（无安息行星时也可进入空态界面，保证功能可发现）
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(BtnBg)
+                        .border(1.dp, TermBlueDim.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                        .clickable(onClick = onOpenSea)
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            "进入 >",
-                            color = TermBlue, fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace, letterSpacing = 2.sp,
+                            if (seaStars.isNotEmpty()) "星海 · ${seaStars.size} 颗安息的行星" else "星海",
+                            color = TermInk, fontSize = 13.sp,
+                            fontFamily = FontFamily.Monospace, letterSpacing = 1.sp,
+                        )
+                        Text(
+                            if (seaStars.isNotEmpty()) "已完成的一次性任务长眠于此 · 位置永恒固定"
+                            else "一次性任务完成并到期后，行星将安息于此",
+                            color = TermBlueDim, fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace, letterSpacing = 1.sp,
                         )
                     }
+                    Text(
+                        "进入 >",
+                        color = TermBlue, fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace, letterSpacing = 2.sp,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                seaStars.forEach { ss ->
+                    SeaRow(ss, onClick = { if (dragIndex < 0) onOpenPlanet(ss.id) })
                     Spacer(Modifier.height(8.dp))
-                    seaStars.forEach { ss ->
-                        SeaRow(ss, onClick = { if (dragIndex < 0) onOpenPlanet(ss.id) })
-                        Spacer(Modifier.height(8.dp))
-                    }
                 }
             }
         }
