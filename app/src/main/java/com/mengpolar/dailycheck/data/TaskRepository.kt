@@ -223,6 +223,42 @@ class TaskRepository private constructor(private val context: Context) {
         persist()
     }
 
+    // ───────────────────────── 全量快照（本地备份/导出导入） ─────────────────────────
+
+    /**
+     * 导出全量快照：data JSON 文本 + 行星图片字节（zip 条目名为 imagePath）。
+     * 备份与手动导出的唯一数据源，restoreSnapshot 为其逆操作。
+     */
+    fun exportSnapshot(): Pair<String, Map<String, ByteArray>> = synchronized(lock) {
+        val json = json.encodeToString(AppData.serializer(), data)
+        val images = data.tasks.mapNotNull { t ->
+            val f = t.imagePath?.let { File(context.filesDir, it) }?.takeIf { it.exists() }
+                ?: return@mapNotNull null
+            t.imagePath!! to f.readBytes()
+        }.toMap()
+        json to images
+    }
+
+    /**
+     * 从快照整体恢复（替换当前全部数据与行星图片）。
+     * json 解析失败会抛异常由调用方提示；恢复后自动校正 imagePath 与实际文件。
+     */
+    fun restoreSnapshot(jsonText: String, images: Map<String, ByteArray>) = synchronized(lock) {
+        val restored = json.decodeFromString(AppData.serializer(), jsonText)
+        // 重建行星图片目录：清掉旧文件后写入快照内图片（路径以快照 json 的 imagePath 为准）
+        runCatching { planetsDir.listFiles()?.forEach { it.delete() } }
+        images.forEach { (path, bytes) ->
+            val f = File(context.filesDir, path)
+            runCatching {
+                f.parentFile?.mkdirs()
+                f.writeBytes(bytes)
+            }
+        }
+        data = restored
+        healOrphanPlanetImages()
+        persist()
+    }
+
     // ───────────────────────── 行星图片 ─────────────────────────
 
     private val planetsDir: File get() = File(context.filesDir, "planets").apply { mkdirs() }

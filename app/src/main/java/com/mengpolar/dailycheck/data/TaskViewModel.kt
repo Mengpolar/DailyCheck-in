@@ -2,8 +2,10 @@ package com.mengpolar.dailycheck.data
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -11,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -80,6 +83,7 @@ data class DetailUiState(
 
 class TaskViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val appContext = application.applicationContext
     private val repo = TaskRepository.get(application)
     private val dataFlow = MutableStateFlow(repo.snapshot())
     private val refreshTick = MutableStateFlow(System.currentTimeMillis())
@@ -92,6 +96,113 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
     fun setShowPlanetNames(enabled: Boolean) {
         _showPlanetNames.value = enabled
         prefs.edit().putBoolean("show_planet_names", enabled).apply()
+    }
+
+    // ───────────────────────── 本地备份 / 导出导入 ─────────────────────────
+
+    data class BackupUiState(
+        val lastTimeMs: Long = 0L,
+        val busy: Boolean = false,
+        val message: String? = null,
+    )
+
+    private val _backupState = MutableStateFlow(BackupUiState())
+    val backupState: StateFlow<BackupUiState> = _backupState
+
+    init {
+        _backupState.value = BackupUiState(lastTimeMs = BackupManager.lastBackupTimeMs(appContext))
+    }
+
+    private fun snapshotContent(): BackupManager.Snapshot {
+        val (json, images) = repo.exportSnapshot()
+        return BackupManager.Snapshot(json, images, repo.snapshot().tasks.size)
+    }
+
+    /** 每天首次打开 app 时触发（内部判断当日是否已备份 / 数据是否为空） */
+    fun maybeDailyBackup() {
+        viewModelScope.launch {
+            val snap = withContext(Dispatchers.IO) { snapshotContent() }
+            BackupManager.maybeDailyBackup(appContext, snap)
+            _backupState.value = _backupState.value.copy(
+                lastTimeMs = BackupManager.lastBackupTimeMs(appContext),
+            )
+        }
+    }
+
+    /** 立即备份（设置页手动触发） */
+    fun backupNow() {
+        if (_backupState.value.busy) return
+        _backupState.value = _backupState.value.copy(busy = true, message = null)
+        viewModelScope.launch {
+            val msg = runCatching {
+                val snap = withContext(Dispatchers.IO) { snapshotContent() }
+                BackupManager.backupNow(appContext, snap)
+                "备份成功 · ${snap.taskCount} 个任务"
+            }.getOrElse { "备份失败：${it.message ?: "存储异常"}" }
+            _backupState.value = _backupState.value.copy(
+                busy = false,
+                message = msg,
+                lastTimeMs = BackupManager.lastBackupTimeMs(appContext),
+            )
+        }
+    }
+
+    /** 设置 SAF 备份目录（API 26–28 才需要） */
+    fun setBackupTreeUri(uri: Uri) {
+        BackupManager.setBackupTreeUri(appContext, uri)
+        _backupState.value = _backupState.value.copy(message = "备份目录已设置")
+    }
+
+    /** 检测最新备份（应用内数据为空时的启动提示用） */
+    fun detectBackupUri(): Uri? = BackupManager.detectBackup(appContext)
+
+    /** 从备份 zip 整体恢复（替换当前数据），结果经 onDone 回调 */
+    fun restoreFrom(uri: Uri, onDone: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val snap = BackupManager.readBackup(appContext, uri)
+                        ?: throw RuntimeException("无法读取备份文件")
+                    repo.restoreSnapshot(snap.json, snap.images)
+                    true
+                }.getOrDefault(false)
+            }
+            refresh()
+            val n = repo.snapshot().tasks.size
+            onDone(ok, if (ok) "已恢复 $n 个任务" else "恢复失败：备份无法解析")
+        }
+    }
+
+    /** 导出全量 zip 到用户所选位置（SAF） */
+    fun exportTo(uri: Uri, onDone: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            val msg = withContext(Dispatchers.IO) {
+                runCatching {
+                    val snap = snapshotContent()
+                    appContext.contentResolver.openOutputStream(uri)?.use { it.write(BackupManager.buildZip(snap)) }
+                        ?: throw RuntimeException("无法写入所选位置")
+                    "导出成功 · ${snap.taskCount} 个任务"
+                }.getOrElse { "导出失败：${it.message ?: "存储异常"}" }
+            }
+            onDone(msg.startsWith("导出成功"), msg)
+        }
+    }
+
+    /** 从用户所选 zip 导入（整体替换当前数据） */
+    fun importFrom(uri: Uri, onDone: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val snap = BackupManager.readBackup(appContext, uri)
+                        ?: throw RuntimeException("无法读取所选文件（需为本应用导出的 zip）")
+                    repo.restoreSnapshot(snap.json, snap.images)
+                    true
+                }.getOrDefault(false)
+            }
+            refresh()
+            val n = repo.snapshot().tasks.size
+            onDone(ok, if (ok) "导入成功 · $n 个任务" else "导入失败：文件无法解析")
+        }
     }
 
     /** 新建流程暂存的行星图（放在 VM 中以在屏幕旋转后保留，变更可观察） */

@@ -3,6 +3,7 @@
 package com.mengpolar.dailycheck
 
 import android.graphics.BitmapFactory
+import android.widget.Toast
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -21,8 +22,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -36,6 +41,9 @@ import com.mengpolar.dailycheck.ui.OrbitScreen
 import com.mengpolar.dailycheck.ui.SettingsScreen
 import com.mengpolar.dailycheck.ui.TaskDetailScreen
 import com.mengpolar.dailycheck.ui.TaskEditSheet
+import com.mengpolar.dailycheck.ui.TermBlue
+import com.mengpolar.dailycheck.ui.TermBlueDim
+import com.mengpolar.dailycheck.ui.TermInk
 import com.mengpolar.dailycheck.ui.UpdateDialogs
 import com.mengpolar.dailycheck.ui.theme.DailyCheckTheme
 import com.mengpolar.dailycheck.update.UpdateViewModel
@@ -75,6 +83,19 @@ private fun App() {
     // 启动时静默检查更新
     LaunchedEffect(Unit) { updateVm.autoCheckOnLaunch() }
 
+    // 每天首次打开触发本地备份（当天已备份或无数据则自动跳过）
+    LaunchedEffect(Unit) { taskVm.maybeDailyBackup() }
+
+    // 空数据 + 检测到本地备份 → 一键恢复提示（卸载重装 / 清存储后的自动恢复）
+    var restoreOffer by remember { mutableStateOf<Uri?>(null) }
+    var restoreChecked by remember { mutableStateOf(false) }
+    LaunchedEffect(orbitState.items.isEmpty()) {
+        if (!restoreChecked && orbitState.items.isEmpty()) {
+            restoreChecked = true
+            restoreOffer = taskVm.detectBackupUri()
+        }
+    }
+
     BackHandler(enabled = cropUri != null) { cropUri = null }
     BackHandler(enabled = showSettings) { showSettings = false }
     BackHandler(enabled = !showSettings && detailState != null) { taskVm.openDetail(null) }
@@ -99,6 +120,44 @@ private fun App() {
         onReconstruct = { taskVm.reconstruct(it) },
         onReorderTasks = { taskVm.reorderTasks(it) },
     )
+
+    // 一键恢复提示：应用内无数据但存在本地备份（卸载重装 / 清存储后首次启动）
+    restoreOffer?.let { offerUri ->
+        val toastCtx = LocalContext.current
+        AlertDialog(
+            onDismissRequest = { restoreOffer = null },
+            containerColor = Color(0xFF161A1E),
+            titleContentColor = TermInk,
+            textContentColor = TermBlueDim,
+            title = {
+                Text(
+                    "检测到本地备份",
+                    fontFamily = FontFamily.Monospace,
+                )
+            },
+            text = {
+                Text(
+                    "当前星图为空，但在公共备份目录中发现了之前的数据。\n是否立即恢复？（备份不会随卸载或清除数据消失）",
+                    fontFamily = FontFamily.Monospace,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    restoreOffer = null
+                    taskVm.restoreFrom(offerUri) { _, msg ->
+                        Toast.makeText(toastCtx, msg, Toast.LENGTH_LONG).show()
+                    }
+                }) {
+                    Text("[ 恢复数据 ]", color = TermBlue, fontFamily = FontFamily.Monospace)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { restoreOffer = null }) {
+                    Text("本次忽略", color = TermBlueDim, fontFamily = FontFamily.Monospace)
+                }
+            },
+        )
+    }
 
     if (showSettings) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
