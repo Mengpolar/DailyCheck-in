@@ -28,8 +28,8 @@ android {
         applicationId = "com.mengpolar.dailycheck"
         minSdk = 26
         targetSdk = 34
-        versionName = ciVersion ?: "0.1.2"
-        versionCode = ciVersionCode ?: 102
+        versionName = ciVersion ?: "0.1.3"
+        versionCode = ciVersionCode ?: 103
     }
 
     signingConfigs {
