@@ -151,8 +151,13 @@ fun OrbitScreen(
     if (selected != null) {
         recentSelected = selected
     } else {
-        // 选中项状态变化（如暗星化）时同步刷新锚点数据，保证镜头/命中与当前渲染一致
-        recentSelected = recentSelected?.let { rs -> state.items.firstOrNull { it.id == rs.id } ?: rs }
+        // 选中项状态变化（如暗星化）时同步刷新锚点数据，保证镜头/命中与当前渲染一致；
+        // 筛选重排会改变 state.items 的全局环序——锚点 ring 必须以显示集为准，
+        // 否则退焦镜头会收向错误位置（行星看似瞬间消失、从空白处恢复）
+        recentSelected = recentSelected?.let { rs ->
+            val refreshed = state.items.firstOrNull { it.id == rs.id } ?: rs
+            displayItems.firstOrNull { it.id == rs.id }?.let { d -> refreshed.copy(ring = d.ring) } ?: refreshed
+        }
     }
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
 
@@ -621,7 +626,10 @@ fun OrbitScreen(
                         var camScale = 1f
                         var kx = g0.cx; var ky = g0.cy
                         if (selNow != null) {
-                            val fp = planetPos(g0, selNow)
+                            // 位置必须以显示集为准：筛选重排后 recentSelected 的全局 ring 与显示集不同，
+                            // 否则退焦动画的镜头会收向错误位置（行星看似瞬间消失、从空白处恢复）
+                            val posSource = displayItems.firstOrNull { it.id == selNow.id } ?: selNow
+                            val fp = planetPos(g0, posSource)
                             // 暗星本体是虚空，放大到能看清引力圈即可（9x），行星则铺满屏宽
                             val zcap = if (selNow.darkStar) 9f else 40f
                             val targetZoom = (viewSize.width / (fp.r * 2f)).coerceIn(1f, zcap)
@@ -687,7 +695,10 @@ fun OrbitScreen(
             var kx = g0.cx; var ky = g0.cy
             val selNow = selected ?: recentSelected
             if (selNow != null) {
-                val fp = planetPos(g0, selNow)
+                // 位置以显示集为准（筛选重排后 recentSelected 的全局 ring 与显示集不同，
+                // 否则退焦镜头会收向错误位置）；暗星/星海行星不在显示集，用自身
+                val posSource = displayItems.firstOrNull { it.id == selNow.id } ?: selNow
+                val fp = planetPos(g0, posSource)
                 // 暗星聚焦上限 9x（见命中测试块）；行星铺满屏宽
                 val zcap = if (selNow.darkStar) 9f else 40f
                 val targetZoom = (size.width / (fp.r * 2f)).coerceIn(1f, zcap)
