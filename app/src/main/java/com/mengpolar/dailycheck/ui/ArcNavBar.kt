@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -21,8 +22,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -34,6 +38,8 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +49,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mengpolar.dailycheck.R
 import kotlinx.coroutines.launch
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 internal fun ArcNavBar(
@@ -68,6 +78,8 @@ internal fun ArcNavBar(
     }
 
     val heightDp = 40.dp + 100.dp * progress
+    // 外层热区盒宽度（弧形按钮几何需要）
+    var navW by remember { mutableStateOf(0) }
     // 聚焦淡出（dim→1）时整条弧必须对命中测试透明：不挂 pointerInput、不组合按钮行，
     // 否则它的空手势节点会遮住聚焦页底部按钮的按压事件
     val interactive = dim <= 0.5f
@@ -76,17 +88,36 @@ internal fun ArcNavBar(
         modifier
             .fillMaxWidth()
             .height(heightDp + 64.dp)
+            .onSizeChanged { navW = it.width }
             .graphicsLayer { alpha = (1f - dim).coerceIn(0f, 1f) }
             .then(
                 if (interactive) {
                     Modifier
                         .pointerInput(Unit) {
-                            detectVerticalDragGestures { change, dragAmount ->
-                                change.consume()
-                                val next = (anim.value - dragAmount / 240f).coerceIn(0f, 1f)
-                                onTargetChange(next)
-                                scope.launch { anim.snapTo(next) } // 拖动跟手
-                            }
+                            var dragStartV = 0f
+                            detectVerticalDragGestures(
+                                onDragStart = { dragStartV = anim.value },
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    val next = (anim.value - dragAmount / 240f).coerceIn(0f, 1f)
+                                    onTargetChange(next)
+                                    scope.launch { anim.snapTo(next) } // 拖动跟手
+                                },
+                                onDragEnd = {
+                                    // 中途松手：按本次手势方向吸附到完全展开 / 完全收起，不允许停在半程
+                                    val net = anim.value - dragStartV
+                                    val settled = when {
+                                        net > 0.08f -> 1f
+                                        net < -0.08f -> 0f
+                                        anim.value > 0.5f -> 1f
+                                        else -> 0f
+                                    }
+                                    onTargetChange(settled)
+                                },
+                                onDragCancel = {
+                                    onTargetChange(if (anim.value > 0.5f) 1f else 0f)
+                                },
+                            )
                         }
                         .pointerInput(Unit) {
                             detectTapGestures {
@@ -156,20 +187,42 @@ internal fun ArcNavBar(
         }
         val clickable = progress > 0.5f && dim <= 0.5f
         if (interactive) {
-            Row(
+            // 弧形排列：按钮中心落在月面圆盘的同心弧上（与月弧同曲率），中间高、两侧沿弧下沉
+            val density = LocalDensity.current
+            val wPx = navW.toFloat().coerceAtLeast(1f)
+            val hPx = with(density) { heightDp.toPx() }
+            val diskR = wPx * 0.72f
+            val revealPx = with(density) { (44.dp + 106.dp * progress).toPx() }
+            val cym = hPx - revealPx + diskR
+            val arcR = diskR - with(density) { 62.dp.toPx() }
+            val thetaMax = asin(((wPx / 2f - with(density) { 64.dp.toPx() }) / arcR).coerceIn(0f, 0.92f))
+            val btnW = with(density) { 78.dp.toPx() }
+            val btnH = with(density) { 100.dp.toPx() }
+            Box(
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = (6.dp + 18.dp * progress))
+                    .fillMaxWidth()
+                    .height(heightDp)
                     .graphicsLayer { alpha = progress; translationY = (1f - progress) * 40f },
-                horizontalArrangement = Arrangement.spacedBy(26.dp),
             ) {
-                listOf(
+                val navItems = listOf(
                     Triple("筛选", filterIcon, onFilterCycle),
                     Triple("列表", R.drawable.ic_list_btn, onOpenList),
                     Triple("添加", R.drawable.ic_star_add, onAdd),
                     Triple("设置", R.drawable.ic_setting_btn, onOpenSettings),
-                ).forEach { (label, iconRes, onClick) ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                )
+                navItems.forEachIndexed { i, (label, iconRes, onClick) ->
+                    val ang = if (navItems.size <= 1) 0f
+                    else -thetaMax + 2f * thetaMax * i / (navItems.size - 1)
+                    val cx = wPx / 2f + sin(ang) * arcR
+                    val cy = cym - cos(ang) * arcR
+                    Column(
+                        Modifier
+                            .offset {
+                                IntOffset((cx - btnW / 2).roundToInt(), (cy - btnH / 2).roundToInt())
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
                         Box(contentAlignment = Alignment.Center) {
                             // 黑色光晕：黑图标在亮月面上的衬底
                             Box(

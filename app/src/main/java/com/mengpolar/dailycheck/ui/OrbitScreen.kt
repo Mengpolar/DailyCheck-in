@@ -305,6 +305,14 @@ fun OrbitScreen(
             BitmapFactory.decodeResource(context.resources, R.drawable.bg)?.asImageBitmap()
         }.getOrNull()
     }
+    // 星海背景图（黑洞与物理之墙）：星海模式下与主背景交叉渐变
+    val seaBgImage = remember {
+        runCatching {
+            BitmapFactory.decodeResource(context.resources, R.drawable.sea_bg)?.asImageBitmap()
+        }.getOrNull()
+    }
+    // 星海模式背景/行星层过渡：0 = 星轨主景，1 = 星海全貌（进入与退出均为渐变）
+    val seaT = remember { Animatable(0f) }
 
     // 轨道盘倾角：0.20（侧视）/ 0.62（斜视）/ 1.0（俯视）三档；
     // 空白区上下滑动自由调节，松手按速度惯性滑行后弹簧吸附到最近档位
@@ -451,6 +459,14 @@ fun OrbitScreen(
             selectedId = null
             seaMode = false
         }
+    }
+    // 进入/退出星海：背景与行星层交叉渐变；进入时让安息行星重新播放入场淡入
+    LaunchedEffect(seaMode) {
+        if (seaMode && seaStars.isNotEmpty()) {
+            val nowMs = withFrameNanos { it } / 1_000_000
+            spawnedAt = spawnedAt + seaStars.associate { it.id to nowMs }
+        }
+        seaT.animateTo(if (seaMode) 1f else 0f, tween(650, easing = FastOutSlowInEasing))
     }
 
     // 拖尾星光粒子：已完成行星的彗尾上随机生成，向拖尾末端漂移并渐隐
@@ -714,10 +730,13 @@ fun OrbitScreen(
             val g = transformGeo(g0, camScale, kx, ky)
 
             try {
-                // 背景图：原始像素坐标绘制（不经 scale 变换，规避 dst 单位歧义），cover 铺满 + 视差
+                // 背景图：原始像素坐标绘制（不经 scale 变换，规避 dst 单位歧义），cover 铺满 + 视差；
+                // 星海模式与主背景交叉渐变（seaT）
                 val bg = bgImage
-                if (bg != null) {
-                    val bw = bg.width.toFloat(); val bh = bg.height.toFloat()
+                val sea = seaBgImage
+                val seaA = seaT.value
+                fun drawCover(bmp: ImageBitmap, alpha: Float) {
+                    val bw = bmp.width.toFloat(); val bh = bmp.height.toFloat()
                     val bgScale = 1f + (camScale - 1f) * 0.12f
                     val cover = maxOf(size.width / bw, size.height / bh) * 1.16f * bgScale
                     val dw = bw * cover; val dh = bh * cover
@@ -727,15 +746,27 @@ fun OrbitScreen(
                     val left = (size.width - dw) / 2f - parallax.x * d + camShiftX.coerceIn(-marginX, marginX)
                     val top = (size.height - dh) / 2f - parallax.y * d + camShiftY.coerceIn(-marginY, marginY)
                     drawImage(
-                        bg,
+                        bmp,
                         srcOffset = IntOffset.Zero,
-                        srcSize = IntSize(bg.width, bg.height),
+                        srcSize = IntSize(bmp.width, bmp.height),
                         dstOffset = IntOffset(left.toInt(), top.toInt()),
                         dstSize = IntSize(dw.toInt(), dh.toInt()),
+                        alpha = alpha.coerceIn(0f, 1f),
                         filterQuality = FilterQuality.Medium,
                     )
-                } else {
-                    drawRect(Color(0xFF06070B), size = size)
+                }
+                when {
+                    sea != null && seaA >= 0.995f -> drawCover(sea, 1f)
+                    sea != null && seaA > 0.005f -> {
+                        if (bg != null) drawCover(bg, 1f - seaA)
+                        drawCover(sea, seaA)
+                    }
+                    bg != null -> drawCover(bg, 1f)
+                    else -> drawRect(Color(0xFF06070B), size = size)
+                }
+                if (sea == null && seaA > 0.005f) {
+                    // 无海图资源兜底：星海时叠一层深蓝黑
+                    drawRect(Color(0xFF0A0D14).copy(alpha = seaA.coerceIn(0f, 1f)), size = size)
                 }
                 // 暗角：边缘压暗，突出中心星系与文字（原始像素坐标）
                 drawRect(
@@ -748,69 +779,98 @@ fun OrbitScreen(
                 val starShift = Offset((g0.cx - kx) * 0.25f * z, (g0.cy - ky) * 0.25f * z)
                 drawStars(g0, stars, timeMs, Offset(parallax.x * 1.3f + starShift.x, parallax.y * 1.3f + starShift.y), (1f - 0.55f * z).coerceIn(0.15f, 1f), sparkStar)
 
-                // 星系层：轨道半径已含相机缩放（轨道线弱化，仅作存在暗示）；星海模式无轨道
-                drawOrbitLayer(g)
                 // 退焦动画期间（zoom 未归零）沿用最近选中继续暗化其他行星，实现逐渐恢复
                 val dimRef = selected ?: recentSelected.takeIf { zoom.value > 0.05f }
-                // 星海模式渲染安息行星；星轨模式渲染轨道行星（含排序半径插值）
-                val renderItems = if (seaMode) seaStars else displayItems
-                renderItems.sortedBy { planetPos(g, it, orbitRadius(it)).nearness }.forEach { t ->
-                    drawTask(
-                        g, t, timeMs, z, selected, planetImages,
-                        tilt = deviceTilt,
-                        showName = showPlanetNames,
-                        dimmed = dimRef != null && dimRef.id != t.id,
-                        spawn = ((timeMs - (spawnedAt[t.id] ?: 0L)).coerceAtLeast(0L))
-                            .toFloat().coerceIn(0f, 550f) / 550f,
-                        delFill = if (selected?.id == t.id)
-                            (delProgress.floatValue / CHECK_HOLD_S).coerceIn(0f, 1f) else 0f,
-                        fill = if (selected?.id == t.id && selected.state != PlanetState.DONE)
-                            (holdProgress.floatValue / CHECK_HOLD_S).coerceIn(0f, 1f) else 0f,
-                        radiusOverride = orbitRadius(t),
-                    )
-                }
-                // 暗星（盘外停靠的过期一次性任务）：在轨道行星之上绘制（星海模式下不渲染）
-                if (!seaMode) darkStars.forEach { ds ->
-                    drawDarkStar(
-                        g, ds, timeMs, selected,
-                        showName = showPlanetNames,
-                        dimmed = dimRef != null && dimRef.id != ds.id,
-                        spawn = ((timeMs - (spawnedAt[ds.id] ?: 0L)).coerceAtLeast(0L))
-                            .toFloat().coerceIn(0f, 550f) / 550f,
-                        fill = if (selected?.id == ds.id)
-                            (holdProgress.floatValue / CHECK_HOLD_S).coerceIn(0f, 1f) else 0f,
-                    )
-                }
+                // 星轨层 / 星海层：过渡期（seaT 中间值）用离屏图层交叉渐隐渐显
+                val nc = drawContext.canvas.nativeCanvas
+                val showOrbit = !seaMode || seaA < 0.995f
+                val showSea = seaMode || seaA > 0.005f
+                val midT = seaA > 0.005f && seaA < 0.995f
+                if (midT) nc.saveLayer(null, android.graphics.Paint().apply { alpha = ((1f - seaA) * 255).toInt() })
+                if (showOrbit) {
+                    // 星系层：轨道半径已含相机缩放（轨道线弱化，仅作存在暗示）；星海模式无轨道
+                    drawOrbitLayer(g)
+                    // 星轨模式渲染轨道行星（含排序半径插值）
+                    displayItems.sortedBy { planetPos(g, it, orbitRadius(it)).nearness }.forEach { t ->
+                        drawTask(
+                            g, t, timeMs, z, selected, planetImages,
+                            tilt = deviceTilt,
+                            showName = showPlanetNames,
+                            dimmed = dimRef != null && dimRef.id != t.id,
+                            spawn = ((timeMs - (spawnedAt[t.id] ?: 0L)).coerceAtLeast(0L))
+                                .toFloat().coerceIn(0f, 550f) / 550f,
+                            delFill = if (selected?.id == t.id)
+                                (delProgress.floatValue / CHECK_HOLD_S).coerceIn(0f, 1f) else 0f,
+                            fill = if (selected?.id == t.id && selected.state != PlanetState.DONE)
+                                (holdProgress.floatValue / CHECK_HOLD_S).coerceIn(0f, 1f) else 0f,
+                            radiusOverride = orbitRadius(t),
+                        )
+                    }
+                    // 暗星（盘外停靠的过期一次性任务）：在轨道行星之上绘制（星海模式下不渲染）
+                    if (!seaMode) darkStars.forEach { ds ->
+                        drawDarkStar(
+                            g, ds, timeMs, selected,
+                            showName = showPlanetNames,
+                            dimmed = dimRef != null && dimRef.id != ds.id,
+                            spawn = ((timeMs - (spawnedAt[ds.id] ?: 0L)).coerceAtLeast(0L))
+                                .toFloat().coerceIn(0f, 550f) / 550f,
+                            fill = if (selected?.id == ds.id)
+                                (holdProgress.floatValue / CHECK_HOLD_S).coerceIn(0f, 1f) else 0f,
+                        )
+                    }
 
-                // 消散残影：任务移除/过期后放大渐隐
-                dissolving.forEach { dz ->
-                    val age = ((timeMs - dz.born) / 1000f).coerceIn(0f, 1f)
-                    if (age < 1f) {
-                        val R = g.radiiPx.getOrElse(dz.ring) { g.radiiPx.lastOrNull() ?: 0f }
-                        if (R > 0f) {
-                            val a = planetAngle(dz.frac)
-                            val rr = 18f * g.planetScale * g.s * (1f + 1.2f * age * age)
-                            val x = g.cx + sin(a) * R
-                            val y = g.cy - cos(a) * R * g.q
-                            drawCircle(
-                                Brush.radialGradient(
-                                    listOf(hsla(dz.hue, 0.5f, 0.7f, 0.5f * (1f - age)), Color.Black.copy(alpha = 0f)),
-                                    center = Offset(x, y), radius = rr * 1.7f,
-                                ),
-                                rr * 1.7f, Offset(x, y),
-                            )
-                            drawCircle(hsla(dz.hue, 0.4f, 0.75f, 0.6f * (1f - age)), rr, Offset(x, y), style = Stroke(1.2f * g.s))
+                    // 消散残影：任务移除/过期后放大渐隐
+                    dissolving.forEach { dz ->
+                        val age = ((timeMs - dz.born) / 1000f).coerceIn(0f, 1f)
+                        if (age < 1f) {
+                            val R = g.radiiPx.getOrElse(dz.ring) { g.radiiPx.lastOrNull() ?: 0f }
+                            if (R > 0f) {
+                                val a = planetAngle(dz.frac)
+                                val rr = 18f * g.planetScale * g.s * (1f + 1.2f * age * age)
+                                val x = g.cx + sin(a) * R
+                                val y = g.cy - cos(a) * R * g.q
+                                drawCircle(
+                                    Brush.radialGradient(
+                                        listOf(hsla(dz.hue, 0.5f, 0.7f, 0.5f * (1f - age)), Color.Black.copy(alpha = 0f)),
+                                        center = Offset(x, y), radius = rr * 1.7f,
+                                    ),
+                                    rr * 1.7f, Offset(x, y),
+                                )
+                                drawCircle(hsla(dz.hue, 0.4f, 0.75f, 0.6f * (1f - age)), rr, Offset(x, y), style = Stroke(1.2f * g.s))
+                            }
                         }
                     }
+
+                    // 吞噬残影：删除的任务螺旋坠入盘心（暗星原地塌缩），终点黑洞闪现
+                    swallowGhosts.forEach { drawSwallowGhost(g, it, timeMs) }
+
+                    // 拖尾星光粒子：沿轨道向拖尾末端漂移、渐隐（星海行星无拖尾）
+                    drawTailStars(g, if (seaMode) emptyList() else displayItems, tailStars, timeMs, sparkStar)
                 }
+                if (midT) {
+                    nc.restore()
+                    nc.saveLayer(null, android.graphics.Paint().apply { alpha = (seaA * 255).toInt() })
+                }
+                if (showSea) {
+                    // 星海层：安息行星固定坐标（进入时经 spawnedAt 播放淡入）
+                    seaStars.sortedBy { planetPos(g, it).nearness }.forEach { ds ->
+                        drawTask(
+                            g, ds, timeMs, z, selected, planetImages,
+                            tilt = deviceTilt,
+                            showName = showPlanetNames,
+                            dimmed = dimRef != null && dimRef.id != ds.id,
+                            spawn = ((timeMs - (spawnedAt[ds.id] ?: 0L)).coerceAtLeast(0L))
+                                .toFloat().coerceIn(0f, 550f) / 550f,
+                            delFill = if (selected?.id == ds.id)
+                                (delProgress.floatValue / CHECK_HOLD_S).coerceIn(0f, 1f) else 0f,
+                            fill = if (selected?.id == ds.id && selected.state != PlanetState.DONE)
+                                (holdProgress.floatValue / CHECK_HOLD_S).coerceIn(0f, 1f) else 0f,
+                        )
+                    }
+                }
+                if (midT) nc.restore()
 
-                // 吞噬残影：删除的任务螺旋坠入盘心（暗星原地塌缩），终点黑洞闪现
-                swallowGhosts.forEach { drawSwallowGhost(g, it, timeMs) }
-
-                // 拖尾星光粒子：沿轨道向拖尾末端漂移、渐隐（星海行星无拖尾）
-                drawTailStars(g, if (seaMode) emptyList() else displayItems, tailStars, timeMs, sparkStar)
-
-                // 点击星光（最上层）
+                // 点击星光（最上层，不参与模式过渡）
                 drawSparks(g, sparks, timeMs, sparkStar)
             } catch (t: Throwable) {
                 // 渲染异常兜底：屏上直接显示错误，避免整片黑无从排查
