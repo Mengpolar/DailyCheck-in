@@ -1,0 +1,16 @@
+<!-- 星海按钮：小型星座（三枚四芒星，黑色绘制，月面上使用） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="40dp"
+    android:height="40dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#000000"
+        android:pathData="M9,7 Q10.4,12.6 16,14 Q10.4,15.4 9,21 Q7.6,15.4 2,14 Q7.6,12.6 9,7 Z" />
+    <path
+        android:fillColor="#000000"
+        android:pathData="M17.5,3.5 Q18.2,6.3 21,7 Q18.2,7.7 17.5,10.5 Q16.8,7.7 14,7 Q16.8,6.3 17.5,3.5 Z" />
+    <path
+        android:fillColor="#000000"
+        android:pathData="M19.5,13 Q19.9,14.6 21.5,15 Q19.9,15.4 19.5,17 Q19.1,15.4 17.5,15 Q19.1,14.6 19.5,13 Z" />
+</vector>

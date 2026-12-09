@@ -1167,57 +1167,7 @@ fun OrbitScreen(
             }
         }
 
-        // 星海界面标识与返回（聚焦时随镜头淡出）
-        if (seaMode) {
-            Row(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 40.dp)
-                    .graphicsLayer { alpha = (1f - zoom.value).coerceIn(0f, 1f) },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Text(
-                    if (seaStars.isEmpty()) "星海"
-                    else "星海 · ${seaStars.size} 颗安息的行星",
-                    color = TermBlueDim, fontSize = 13.sp, fontFamily = FontFamily.Monospace, letterSpacing = 3.sp,
-                )
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(BtnBg)
-                        .border(1.dp, TermBlueDim.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                        .clickable {
-                            selectedId = null
-                            seaMode = false
-                        }
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
-                ) {
-                    Text(
-                        "[ 返回星轨 ]",
-                        color = TermBlue, fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace, letterSpacing = 1.sp,
-                    )
-                }
-            }
-            // 空态说明：还没有行星安息时告知触发方式
-            if (seaStars.isEmpty()) {
-                Text(
-                    "一次性任务完成并到期后\n行星将安息于此",
-                    color = TermBlueDim.copy(alpha = 0.85f),
-                    fontSize = 13.sp,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 2.sp,
-                    lineHeight = 22.sp,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .graphicsLayer { alpha = (1f - zoom.value).coerceIn(0f, 1f) },
-                )
-            }
-        }
-
-        // 行星名录弹层：卡片列表 + 左侧手柄拖动排序 + 星海入口
+        // 行星名录弹层：卡片列表 + 左侧手柄拖动排序 + 星海行星直达聚焦（星海入口在月弧导航）
         if (showList) {
             PlanetListSheet(
                 items = orbitTasks,
@@ -1229,19 +1179,16 @@ fun OrbitScreen(
                 onOpenPlanet = { id ->
                     showList = false
                     filterMode = 0 // 目标行星可能被筛选隐藏：重置筛选保证可见
+                    seaMode = seaStars.any { it.id == id } // 安息行星在星海背景下聚焦
                     selectedId = id
                     if (arcTarget > 0.5f) arcTarget = 0f
-                },
-                onOpenSea = {
-                    showList = false
-                    selectedId = null
-                    seaMode = true
                 },
                 onDismiss = { showList = false },
             )
         }
 
-        // 底部弧形导航：上滑展开 列表/筛选/添加/设置，下滑收起；聚焦与星海模式随镜头淡出并停用触摸
+        // 底部弧形导航：星轨为 筛选/列表/星海/添加/设置（星海居中），星海为 返回/列表/设置；
+        // 上滑展开、下滑收起；聚焦时随镜头淡出并停用触摸
         ArcNavBar(
             onAdd = onAdd,
             onOpenList = { showList = true },
@@ -1252,9 +1199,18 @@ fun OrbitScreen(
                 else -> R.drawable.ic_filter_all
             },
             onFilterCycle = { filterMode = (filterMode + 1) % 3 },
+            seaMode = seaMode,
+            onOpenSea = {
+                selectedId = null
+                seaMode = true
+            },
+            onBackFromSea = {
+                selectedId = null
+                seaMode = false
+            },
             moonImage = moonImage,
             timeMs = timeMs,
-            dim = if (seaMode) 1f else zoom.value,
+            dim = zoom.value,
             target = arcTarget,
             onTargetChange = { arcTarget = it },
             modifier = Modifier.align(Alignment.BottomCenter),

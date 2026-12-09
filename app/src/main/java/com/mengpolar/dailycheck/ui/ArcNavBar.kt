@@ -61,6 +61,9 @@ internal fun ArcNavBar(
     onOpenSettings: () -> Unit,
     filterIcon: Int,
     onFilterCycle: () -> Unit,
+    seaMode: Boolean,
+    onOpenSea: () -> Unit,
+    onBackFromSea: () -> Unit,
     moonImage: ImageBitmap?,
     timeMs: Long,
     dim: Float,
@@ -205,12 +208,22 @@ internal fun ArcNavBar(
                     .height(heightDp)
                     .graphicsLayer { alpha = progress; translationY = (1f - progress) * 40f },
             ) {
-                val navItems = listOf(
+                // 星轨：筛选/列表/星海/添加/设置（星海居中）；星海：返回/列表/设置（筛选位变返回，无添加）
+                val navItems = if (seaMode) listOf(
+                    Triple("返回", R.drawable.ic_back_btn, onBackFromSea),
+                    Triple("列表", R.drawable.ic_list_btn, onOpenList),
+                    Triple("设置", R.drawable.ic_setting_btn, onOpenSettings),
+                ) else listOf(
                     Triple("筛选", filterIcon, onFilterCycle),
                     Triple("列表", R.drawable.ic_list_btn, onOpenList),
+                    Triple("星海", R.drawable.ic_sea_btn, onOpenSea),
                     Triple("添加", R.drawable.ic_star_add, onAdd),
                     Triple("设置", R.drawable.ic_setting_btn, onOpenSettings),
                 )
+                // 5 键时弧上间距变小：光晕与图标相应收窄，避免亮月面上光晕叠印
+                val crowded = navItems.size > 4
+                val glowDp = if (crowded) 64.dp else 78.dp
+                val iconDp = if (crowded) 34.dp else 40.dp
                 navItems.forEachIndexed { i, (label, iconRes, onClick) ->
                     val ang = if (navItems.size <= 1) 0f
                     else -thetaMax + 2f * thetaMax * i / (navItems.size - 1)
@@ -227,7 +240,7 @@ internal fun ArcNavBar(
                             // 黑色光晕：黑图标在亮月面上的衬底
                             Box(
                                 Modifier
-                                    .size(78.dp)
+                                    .size(glowDp)
                                     .background(
                                         Brush.radialGradient(
                                             listOf(Color(0xB3000000), Color(0x00000000))
@@ -239,7 +252,7 @@ internal fun ArcNavBar(
                                     painter = painterResource(iconRes),
                                     contentDescription = label,
                                     tint = Color.Black,
-                                    modifier = Modifier.size(40.dp),
+                                    modifier = Modifier.size(iconDp),
                                 )
                             }
                         }

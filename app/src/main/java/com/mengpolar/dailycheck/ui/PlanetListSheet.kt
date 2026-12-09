@@ -4,7 +4,6 @@ package com.mengpolar.dailycheck.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
@@ -70,7 +69,6 @@ fun PlanetListSheet(
     seaStars: List<OrbitTask>,
     onReorder: (List<Long>) -> Unit,
     onOpenPlanet: (Long) -> Unit,
-    onOpenSea: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     // 本地顺序：拖动中即时重排预览，松手提交；VM 刷新后与属性同步
@@ -184,41 +182,19 @@ fun PlanetListSheet(
                     Spacer(Modifier.height(8.dp))
                 }
 
-                // 星海入口：常驻显示（无安息行星时也可进入空态界面，保证功能可发现）
-                Spacer(Modifier.height(14.dp))
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(BtnBg)
-                        .border(1.dp, TermBlueDim.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                        .clickable(onClick = onOpenSea)
-                        .padding(horizontal = 14.dp, vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            if (seaStars.isNotEmpty()) "星海 · ${seaStars.size} 颗安息的行星" else "星海",
-                            color = TermInk, fontSize = 13.sp,
-                            fontFamily = FontFamily.Monospace, letterSpacing = 1.sp,
-                        )
-                        Text(
-                            if (seaStars.isNotEmpty()) "已完成的一次性任务长眠于此 · 位置永恒固定"
-                            else "一次性任务完成并到期后，行星将安息于此",
-                            color = TermBlueDim, fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace, letterSpacing = 1.sp,
-                        )
-                    }
+                // 星海安息行星单列：直达聚焦（星海入口已移至主屏月弧导航）
+                if (seaStars.isNotEmpty()) {
+                    Spacer(Modifier.height(14.dp))
                     Text(
-                        "进入 >",
-                        color = TermBlue, fontSize = 12.sp,
+                        "星海 · ${seaStars.size} 颗安息的行星",
+                        color = TermBlueDim, fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace, letterSpacing = 2.sp,
                     )
-                }
-                Spacer(Modifier.height(8.dp))
-                seaStars.forEach { ss ->
-                    SeaRow(ss, onClick = { if (dragIndex < 0) onOpenPlanet(ss.id) })
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
+                    seaStars.forEach { ss ->
+                        SeaRow(ss, onClick = { if (dragIndex < 0) onOpenPlanet(ss.id) })
+                        Spacer(Modifier.height(8.dp))
+                    }
                 }
             }
         }
