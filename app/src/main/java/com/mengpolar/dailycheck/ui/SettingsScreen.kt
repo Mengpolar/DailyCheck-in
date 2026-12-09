@@ -169,15 +169,10 @@ fun SettingsScreen(
             val backupState by taskVm.backupState.collectAsState()
             var dataMsg by remember { mutableStateOf<String?>(null) }
             var confirmRestore by remember { mutableStateOf<Uri?>(null) }
-            var confirmImport by remember { mutableStateOf<Uri?>(null) }
             val timeLabel = remember(backupState.lastTimeMs) {
                 if (backupState.lastTimeMs == 0L) "尚未备份"
                 else java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
                     .format(java.util.Date(backupState.lastTimeMs))
-            }
-            val exportName = remember {
-                "DailyCheck-export-" + java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.getDefault())
-                    .format(java.util.Date()) + ".zip"
             }
             val treeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
                 if (uri != null) {
@@ -192,12 +187,6 @@ fun SettingsScreen(
             }
             val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri != null) confirmRestore = uri
-            }
-            val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-                if (uri != null) taskVm.exportTo(uri) { _, msg -> dataMsg = msg }
-            }
-            val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                if (uri != null) confirmImport = uri
             }
 
             Text(
@@ -230,16 +219,6 @@ fun SettingsScreen(
                         restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
                     })
                 }
-                RowDivider()
-                SettingRow("导出数据", onClick = { exportLauncher.launch(exportName) }) {
-                    BracketButton("[ 导出 ]", onClick = { exportLauncher.launch(exportName) })
-                }
-                RowDivider()
-                SettingRow("导入数据", onClick = { importLauncher.launch(arrayOf("application/zip", "application/octet-stream")) }) {
-                    BracketButton("[ 导入 ]", onClick = {
-                        importLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
-                    })
-                }
                 if (BackupManager.needsTreeUri()) {
                     RowDivider()
                     SettingRow("备份目录", onClick = { treeLauncher.launch(null) }) {
@@ -248,11 +227,11 @@ fun SettingsScreen(
                 }
                 (dataMsg ?: backupState.message)?.let { msg ->
                     Spacer(Modifier.height(6.dp))
-                    RowText(msg, if (msg.startsWith("备份成功") || msg.startsWith("导出成功") || msg.startsWith("导入成功") || msg.startsWith("已恢复")) TermBlue else TermRed)
+                    RowText(msg, if (msg.startsWith("备份成功") || msg.startsWith("已恢复")) TermBlue else TermRed)
                 }
             }
 
-            // 恢复/导入确认：整体替换当前数据
+            // 恢复确认：整体替换当前数据
             confirmRestore?.let { uri ->
                 AlertDialog(
                     onDismissRequest = { confirmRestore = null },
@@ -269,27 +248,6 @@ fun SettingsScreen(
                     },
                     dismissButton = {
                         TextButton(onClick = { confirmRestore = null }) {
-                            Text("取消", color = TermBlueDim, fontFamily = FontFamily.Monospace)
-                        }
-                    },
-                )
-            }
-            confirmImport?.let { uri ->
-                AlertDialog(
-                    onDismissRequest = { confirmImport = null },
-                    containerColor = Color(0xFF161A1E),
-                    titleContentColor = TermInk,
-                    textContentColor = TermBlueDim,
-                    title = { Text("导入数据", fontFamily = FontFamily.Monospace) },
-                    text = { Text("将用所选文件整体替换当前全部数据与行星图片，确定继续？", fontFamily = FontFamily.Monospace) },
-                    confirmButton = {
-                        TextButton(onClick = {
-                            confirmImport = null
-                            taskVm.importFrom(uri) { _, msg -> dataMsg = msg }
-                        }) { Text("[ 导入 ]", color = TermBlue, fontFamily = FontFamily.Monospace) }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { confirmImport = null }) {
                             Text("取消", color = TermBlueDim, fontFamily = FontFamily.Monospace)
                         }
                     },

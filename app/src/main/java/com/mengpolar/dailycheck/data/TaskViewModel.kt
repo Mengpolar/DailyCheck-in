@@ -173,38 +173,6 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** 导出全量 zip 到用户所选位置（SAF） */
-    fun exportTo(uri: Uri, onDone: (Boolean, String) -> Unit) {
-        viewModelScope.launch {
-            val msg = withContext(Dispatchers.IO) {
-                runCatching {
-                    val snap = snapshotContent()
-                    appContext.contentResolver.openOutputStream(uri)?.use { it.write(BackupManager.buildZip(snap)) }
-                        ?: throw RuntimeException("无法写入所选位置")
-                    "导出成功 · ${snap.taskCount} 个任务"
-                }.getOrElse { "导出失败：${it.message ?: "存储异常"}" }
-            }
-            onDone(msg.startsWith("导出成功"), msg)
-        }
-    }
-
-    /** 从用户所选 zip 导入（整体替换当前数据） */
-    fun importFrom(uri: Uri, onDone: (Boolean, String) -> Unit) {
-        viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    val snap = BackupManager.readBackup(appContext, uri)
-                        ?: throw RuntimeException("无法读取所选文件（需为本应用导出的 zip）")
-                    repo.restoreSnapshot(snap.json, snap.images)
-                    true
-                }.getOrDefault(false)
-            }
-            refresh()
-            val n = repo.snapshot().tasks.size
-            onDone(ok, if (ok) "导入成功 · $n 个任务" else "导入失败：文件无法解析")
-        }
-    }
-
     /** 新建流程暂存的行星图（放在 VM 中以在屏幕旋转后保留，变更可观察） */
     private val _pendingImage = MutableStateFlow<Bitmap?>(null)
 

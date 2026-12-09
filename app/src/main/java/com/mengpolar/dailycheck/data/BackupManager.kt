@@ -144,7 +144,8 @@ object BackupManager {
                 .getString(KEY_TREE_URI, null) ?: throw RuntimeException("尚未选择备份目录")
             val dir = DocumentFile.fromTreeUri(context, Uri.parse(tree))
                 ?: throw RuntimeException("备份目录不可用")
-            dir.findFile(BACKUP_NAME)?.delete()
+            // 只保留最新：清空目录下全部旧条目（含 SAF 自动改名的 "(1)" 变体）再写入
+            dir.listFiles().forEach { runCatching { it.delete() } }
             val newFile = dir.createFile("application/zip", BACKUP_NAME)
                 ?: throw RuntimeException("无法创建备份文件")
             context.contentResolver.openOutputStream(newFile.uri)?.use { it.write(bytes) }
@@ -152,21 +153,23 @@ object BackupManager {
         }
     }
 
-    /** Downloads/DailyCheck-in/ 下自己创建的备份条目（按名称+目录匹配，逐条尝试删除） */
+    /** Downloads/DailyCheck-in/ 下本应用创建的备份条目（该目录专用，按目录整体查询） */
     private fun queryBackupUris(context: Context): List<Uri> {
         if (Build.VERSION.SDK_INT < 29) return emptyList()
         val resolver = context.contentResolver
-        val selection = "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.DISPLAY_NAME}=?"
-        val args = arrayOf(REL_PATH, BACKUP_NAME)
+        // 只按目录匹配：覆盖同名精确条目及被系统自动改名的 "(1)" 变体，
+        // 避免删除失效后每次写入都新增一个文件造成堆积
+        val selection = "${MediaStore.MediaColumns.RELATIVE_PATH}=?"
         val uris = mutableListOf<Uri>()
         resolver.query(
             MediaStore.Downloads.EXTERNAL_CONTENT_URI,
             arrayOf(MediaStore.MediaColumns._ID),
-            selection, args, "${MediaStore.MediaColumns.DATE_ADDED} DESC",
+            selection, arrayOf(REL_PATH), "${MediaStore.MediaColumns.DATE_ADDED} DESC",
         )?.use { c ->
+            val idCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
             while (c.moveToNext()) {
                 uris.add(
-                    android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, c.getLong(0)),
+                    android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, c.getLong(idCol)),
                 )
             }
         }
