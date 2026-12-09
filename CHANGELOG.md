@@ -3,7 +3,7 @@
 所有显著变更记录于此。格式参考 [Keep a Changelog](https://keepachangelog.com/)，
 版本号遵循 [语义化版本](https://semver.org/)（tag `vX.Y.Z` 自动注入构建）。
 
-## [未发布]
+## [0.1.5] — 2026-12-09
 
 ### 改进
 - **星海背景换新**：星海界面启用「黑洞与物理之墙」背景图（drawable-nodpi/sea_bg.jpg），
